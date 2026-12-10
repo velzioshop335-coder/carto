@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartos ECU</title>
+<style>
+:root{--bg:#14171a;--panel:#1c2024;--line:#2d333a;--fg:#e6e9ec;--mute:#8d97a1;--accent:#f2a33a;--ok:#5cc489;--bad:#e5645a}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px 24px;max-width:none;margin:0 auto}
+h1{font-size:20px;margin:0 0 2px;letter-spacing:.02em}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--mute);margin:0 0 10px;font-weight:600}
+.sub{color:var(--mute);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:360px minmax(0,1fr);gap:16px;align-items:start}
+@media(min-width:1500px){.grid{grid-template-columns:380px minmax(0,1fr) 380px}.grid>.stack:nth-child(2){grid-column:2}}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){body{padding:12px}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;min-width:0}
+.stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+button,select,input{font:inherit;color:var(--fg);background:#262b31;border:1px solid var(--line);border-radius:4px;padding:6px 9px}
+button{cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.pri{background:var(--accent);color:#1a1205;border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.maps button{display:block;width:100%;text-align:left;margin-bottom:6px}
+.maps button.on{border-color:var(--accent);background:#2e2a20}
+.maps small{color:var(--mute);display:block}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.f label{display:flex;flex-direction:column;font-size:11px;color:var(--mute);gap:3px;min-width:0}
+.f input,.f select{width:100%;min-width:0}
+.f .w{grid-column:1/-1}
+.tw{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:4px}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:12px;user-select:none}
+th{background:#22272c;color:var(--mute);font-weight:500;padding:4px 7px;position:sticky;top:0;z-index:1;white-space:nowrap}
+th.r{position:sticky;left:0;top:auto;z-index:1}
+td{padding:4px 7px;text-align:right;min-width:46px;cursor:cell;border:1px solid #0000}
+td.sel{outline:2px solid #fff;outline-offset:-2px}
+td.mod{border-color:var(--accent)}
+.tools{margin-top:10px}
+.tools input{width:90px}
+canvas{width:100%;display:block;background:#101315;border-radius:4px;touch-action:none;cursor:grab}
+.live{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.live div{background:#101315;border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.live b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.live span{font-size:11px;color:var(--mute)}
+[hidden]{display:none!important}
+.badge{padding:5px 10px;border-radius:4px;border:1px solid var(--line);color:var(--mute);font-size:12px;background:#101315}
+.badge.on{background:var(--bad);color:#fff;border-color:var(--bad)}
+.badge.arm{background:#33280f;color:var(--accent);border-color:var(--accent)}
+.note{color:var(--mute);font-size:12px;margin:8px 0 0}
+.err{color:var(--bad)}
+.ok{color:var(--ok)}
+.warn{border-left:3px solid var(--accent);padding:6px 10px;background:#241f14;font-size:12px;margin-bottom:14px;border-radius:0 4px 4px 0}
+</style>
+</head>
+<body>
+<h1>Cartos ECU</h1>
+<p class="sub">Éditeur de cartes sur fichier .bin, plus lecture des données moteur en direct.</p>
+<div class="warn">Aucune valeur n’est affichée tant qu’aucun calculateur n’est détecté ou qu’aucun fichier n’est chargé. Garde toujours une copie intacte du fichier original.</div>
+
+<div class="grid">
+  <div class="stack">
+    <div class="panel">
+      <h2>Fichier</h2>
+      <div class="row">
+        <input type="file" id="file" accept=".bin,.ori,.mod,.hex" style="max-width:100%">
+      </div>
+      <p class="note" id="finfo"></p>
+      <div class="row" style="margin-top:8px">
+        <button id="demo">Fichier exemple</button>
+        <button id="save" class="pri">Exporter .bin</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Détection automatique</h2>
+      <p class="note" id="ids" style="margin-top:0">Charge un fichier pour identifier le calculateur.</p>
+      <div class="row" style="margin-top:8px">
+        <button id="scan" class="pri">Chercher les cartes</button>
+      </div>
+      <p class="note" id="scanstat"></p>
+      <div class="maps" id="cands" style="max-height:260px;overflow:auto"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Cartes</h2>
+      <div class="maps" id="maps"></div>
+      <div class="row">
+        <button id="add">+ Nouvelle</button>
+        <button id="del">Supprimer</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="expdef">Export définitions</button>
+        <button id="impdef">Import</button>
+        <input type="file" id="impfile" accept=".json" hidden>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Définition de la carte</h2>
+      <div class="f" id="form">
+        <label class="w">Nom<input id="f_name"></label>
+        <label>Adresse (hex)<input id="f_addr"></label>
+        <label>Type<select id="f_type"><option value="u8">8 bits</option><option value="u16">16 bits</option><option value="s16">16 bits signé</option></select></label>
+        <label>Colonnes<input id="f_cols" type="number" min="1"></label>
+        <label>Lignes<input id="f_rows" type="number" min="1"></label>
+        <label>Ordre octets<select id="f_endian"><option value="be">Big endian</option><option value="le">Little endian</option></select></label>
+        <label>Unité<input id="f_unit"></label>
+        <label>Facteur<input id="f_factor" type="number" step="any"></label>
+        <label>Décalage<input id="f_offset" type="number" step="any"></label>
+        <label class="w">Axe colonnes (séparé par des virgules)<input id="f_xax"></label>
+        <label class="w">Axe lignes (séparé par des virgules)<input id="f_yax"></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="panel">
+      <h2>Compte-tours</h2>
+      <canvas id="tach" width="800" height="460" style="width:100%;max-width:520px;height:auto;display:block;margin:0 auto;cursor:default" aria-label="compte-tours"></canvas>
+      <div class="row" style="margin-top:8px">
+        <span class="badge" id="b_hc">Hard cut</span>
+        <span class="badge" id="b_lc">Launch control</span>
+        <span class="badge" id="b_al">Rolling antilag</span>
+      </div>
+      <p class="note">Les voyants montrent ce que ferait le calculateur avec tes réglages. L'appli ne pilote pas la voiture.</p>
+      <div class="row" style="margin-top:8px">
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="simon" style="width:auto"> Simulation sans voiture</label>
+        <button id="peakreset">Pic à zéro</button>
+      </div>
+      <div id="simbox" class="f" style="margin-top:8px" hidden>
+        <label>Régime<input id="sim_rpm" type="range" min="0" max="9000" step="50" value="0"></label>
+        <label>Papillon (%)<input id="sim_tps" type="range" min="0" max="100" step="1" value="0"></label>
+        <label>Vitesse (km/h)<input id="sim_spd" type="range" min="0" max="250" step="1" value="0"></label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2 id="tname">Carte</h2>
+      <div class="tw"><table id="tbl"></table></div>
+      <div class="row tools">
+        <input id="val" type="number" step="any" placeholder="valeur" aria-label="valeur">
+        <button data-op="set">Définir</button>
+        <button data-op="add">Ajouter</button>
+        <button data-op="pct">Multiplier en %</button>
+        <button id="undo">Annuler</button>
+        <button id="selall">Tout sélectionner</button>
+        <button id="copyt">Copier</button>
+        <button id="csv">Export CSV</button>
+      </div>
+      <p class="note" id="status"></p>
+      <p class="note">Double-clic sur une case pour taper une valeur. Tu peux aussi coller un bloc copié depuis Excel : clique la case de départ puis Ctrl+V.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Vue 3D</h2>
+      <canvas id="cv" width="900" height="600" style="width:100%;max-width:760px;height:auto;display:block;margin:0 auto"></canvas>
+      <p class="note">Glisse pour tourner.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Fonctions de course</h2>
+      <p class="note" style="margin-top:0">Seul le limiteur de régime existe dans tous les calculateurs. Launch control et antilag n'existent que dans certains logiciels : il faut alors trouver leurs adresses dans le fichier, ou utiliser un logiciel modifié, que cet outil ne crée pas. À réserver à la piste : l'antilag use fortement le turbo et l'échappement.</p>
+      <div id="fn"></div>
+      <p class="note" id="fnmsg"></p>
+    </div>
+
+    <div class="panel">
+      <h2>Ordre d'allumage</h2>
+      <div class="f">
+        <label>Cylindres<select id="fo_n"><option>3</option><option selected>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>12</option></select></label>
+        <label>Ordre (ex. 1-3-4-2)<input id="fo_order" value="1-3-4-2"></label>
+        <label>Avance de base (°)<input id="fo_adv" type="number" step="0.5" value="12"></label>
+        <label style="justify-content:flex-end;color:var(--fg);flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="fo_lock" style="width:auto"> Verrouiller l'ordre</label>
+      </div>
+      <p class="note" id="fo_msg"></p>
+      <div class="tw"><table id="fo_tbl"></table></div>
+      <div class="row tools"><button id="fo_apply">Nommer les colonnes de la carte d'après les cylindres</button></div>
+      <p class="note">L'ordre sert de référence aux calculs et aux noms de colonnes. Les modifications de cartes ne le changent jamais. L'ordre proposé au départ est courant mais à vérifier sur ton moteur.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Pompe à essence</h2>
+      <div class="f">
+        <label>Puissance visée (ch)<input id="fp_hp" type="number" value="200"></label>
+        <label>Carburant<select id="fp_fuel"><option value="e">Essence</option><option value="e85">E85</option></select></label>
+        <label>Conso spécifique (g/kWh)<input id="fp_bsfc" type="number" value="320"></label>
+        <label>Marge de sécurité (%)<input id="fp_m" type="number" value="25"></label>
+        <label>Ouverture max injecteurs (%)<input id="fp_duty" type="number" value="80"></label>
+        <label>Débit de ta pompe (L/h)<input id="fp_have" type="number" placeholder="ex. 255"></label>
+      </div>
+      <p class="note" id="fp_out"></p>
+      <p class="note">Le débit réel dépend de la pompe elle-même. Le calculateur ne règle que sa commande : cherche cette carte avec la détection, puis applique un pourcentage.</p>
+    </div>
+
+    <div class="panel">
+      <h2>OBD : données en direct et lecture du calculateur</h2>
+      <div class="row">
+        <button id="conn" class="pri">Connecter l'adaptateur</button>
+        <button id="disc" disabled>Déconnecter</button>
+      </div>
+      <p class="note" id="cstat">Adaptateur ELM327 USB ou Bluetooth appairé comme port série. Fonctionne dans Chrome ou Edge sur ordinateur.</p>
+      <div class="row" style="margin-top:10px"><input id="ecuhdr" value="7E0" style="width:70px" aria-label="adresse du calculateur"><button id="ecuread">Lire la carte sélectionnée dans le calculateur (essai)</button></div>
+      <p class="note" id="ecustat">Lecture seule, réseau CAN uniquement. Beaucoup de calculateurs refusent sans code de sécurité.</p>
+      <div class="live" id="live" style="margin-top:10px">
+        <div><span>Régime</span><b id="l_rpm">–</b></div>
+        <div><span>Avance allumage</span><b id="l_adv">–</b></div>
+        <div><span>Eau</span><b id="l_ect">–</b></div>
+        <div><span>Charge</span><b id="l_load">–</b></div>
+        <div><span>Papillon</span><b id="l_tps">–</b></div>
+        <div><span>Pression admission</span><b id="l_map">–</b></div>
+        <div><span>Vitesse</span><b id="l_spd">–</b></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- détection : identification et recherche de cartes ---------- */
+var SC_DIMS=[6,7,8,9,10,11,12,13,14,15,16,17,18,20];
+function findIds(b){
+  var n=Math.min(b.length,8*1024*1024),parts=[],CH=32768,i,j;
+  for(i=0;i<n;i+=CH){
+    var e=Math.min(n,i+CH),a=new Array(e-i);
+    for(j=i;j<e;j++){var c=b[j];a[j-i]=(c>=32&&c<127)?String.fromCharCode(c):' '}
+    parts.push(a.join(''));
+  }
+  var s=parts.join(''),out=[];
+  function grab(re,max){var m,seen={},k=0;while((m=re.exec(s))&&k<max){if(!seen[m[0]]){seen[m[0]]=1;out.push(m[0]);k++}}}
+  grab(/EDC1[0-9][A-Z]?[0-9]*|EDC7[A-Z]?[0-9]*|ME7\.[0-9][0-9.]*|MED?[0-9]+\.[0-9][0-9.]*|MEV[0-9]+\.[0-9]+|SIMOS ?[0-9]+(\.[0-9]+)?|SID[0-9]{3}|DCM[0-9]\.[0-9]|MSA[0-9]+/g,6);
+  grab(/02[68]1[0-9]{6}/g,3);
+  grab(/1037[0-9]{6}/g,3);
+  return out;
+}
+function scRuns(b,z,le){
+  var runs=[],n=b.length,dv=new DataView(b.buffer,b.byteOffset,b.byteLength);
+  function g(i){return z===1?b[i]:dv.getUint16(i,le)}
+  var i=0;
+  while(i+z<=n){
+    var s=i,prev=g(i),len=1;i+=z;
+    while(i+z<=n){var v=g(i);if(v>prev){prev=v;len++;i+=z}else break}
+    if(len>=6&&len<=40)runs.push({a:s,len:len});
+  }
+  return runs;
+}
+function scSmooth(v,nx,ny){
+  var n=nx*ny,mn=Infinity,mx=-Infinity,i,seen={},d=0,modal=0;
+  for(i=0;i<n;i++){
+    if(v[i]<mn)mn=v[i];if(v[i]>mx)mx=v[i];
+    if(!seen[v[i]]){seen[v[i]]=0;d++}
+    seen[v[i]]++;if(seen[v[i]]>modal)modal=seen[v[i]];
+  }
+  var range=mx-mn;
+  if(range<=0||d<Math.max(4,n/16))return 0;
+  if(ny>1&&modal>n*0.4)return 0;
+  var sum=0,cnt=0,r,c;
+  if(ny===1){ // courbe : variation totale proche de l'amplitude
+    for(i=0;i+1<n;i++)sum+=Math.abs(v[i+1]-v[i]);
+    return Math.max(0,1-(sum/range-1));
+  }
+  var sorted=v.slice(0,n).sort(function(a,b){return a-b});
+  var rr=sorted[Math.floor((n-1)*0.95)]-sorted[Math.floor((n-1)*0.05)];
+  if(rr<=0)rr=range;
+  for(r=0;r<ny;r++)for(c=0;c<nx;c++){
+    i=r*nx+c;
+    if(c+1<nx){sum+=Math.abs(v[i+1]-v[i]);cnt++}
+    if(r+1<ny){sum+=Math.abs(v[i+nx]-v[i]);cnt++}
+  }
+  var crow=0;
+  for(r=0;r<ny;r++){var same=true;for(c=1;c<nx;c++)if(v[r*nx+c]!==v[r*nx]){same=false;break}if(same)crow++}
+  return Math.max(0,1-(sum/cnt/rr)*4)*(1-crow/ny);
+}
+var SC_TYP={8:1,10:1,12:1,16:1};
+function scTry(b,out,cfg,da){
+  var dv=new DataView(b.buffer,b.byteOffset,b.byteLength),best=null,n=cfg.nx*cfg.ny;
+  var types=cfg.ny===1?[[cfg.z,cfg.le]]:[[1,false],[2,false],[2,true]];
+  types.forEach(function(t){
+    var dz=t[0],le=t[1];
+    if(da+n*dz>b.length)return;
+    var v=new Array(n),i;
+    for(i=0;i<n;i++)v[i]=dz===1?b[da+i]:dv.getUint16(da+i*2,le);
+    var sc=scSmooth(v,cfg.nx,cfg.ny);
+    if(!best||sc>best.score)best={score:sc,dz:dz,dle:le};
+  });
+  if(!best||best.score<(cfg.ny===1?0.8:0.55))return;
+  var rank=(cfg.ny===1?best.score*0.6:best.score)+(cfg.exact&&cfg.ny>1?0.12:0)+(SC_TYP[cfg.nx]?0.04:0)+(SC_TYP[cfg.ny]?0.04:0);
+  var cur=out[da];
+  if(!cur||rank>cur.rank)out[da]={rank:rank,score:best.score,da:da,nx:cfg.nx,ny:cfg.ny,ax:cfg.ax,ay:cfg.ay,z:cfg.z,le:cfg.le,dtype:best.dz===1?'u8':'u16',dle:best.dle,dz:best.dz};
+}
+function scanMaps(b){
+  var found={};
+  [[1,false],[2,false],[2,true]].forEach(function(t){
+    var z=t[0],le=t[1],runs=scRuns(b,z,le),start={};
+    runs.forEach(function(r){start[r.a]=r});
+    runs.forEach(function(r){
+      SC_DIMS.forEach(function(nx){
+        if(nx>r.len)return;
+        var ya=r.a+nx*z,exact=(nx===r.len);
+        if(nx>=r.len-1)scTry(b,found,{ax:r.a,nx:nx,ay:-1,ny:1,z:z,le:le,exact:exact},ya);
+        SC_DIMS.forEach(function(ny){
+          var ok=(r.len-nx>=ny);
+          if(!ok){var r2=start[ya];ok=!!(r2&&r2.len>=ny)}
+          if(ok)scTry(b,found,{ax:r.a,nx:nx,ay:ya,ny:ny,z:z,le:le,exact:exact},ya+ny*z);
+        });
+      });
+    });
+  });
+  var list=Object.keys(found).map(function(k){return found[k]});
+  list=list.filter(function(c){
+    var regs=[[c.ax,c.ax+c.nx*c.z]];
+    if(c.ay>=0)regs.push([c.ay,c.ay+c.ny*c.z]);
+    for(var i=0;i<list.length;i++){
+      var k=list[i];if(k===c||k.ny<2||k.rank<c.rank-0.2)continue;
+      var s1=k.da,e1=k.da+k.nx*k.ny*k.dz;
+      for(var j=0;j<regs.length;j++)if(regs[j][0]>=s1&&regs[j][1]<=e1)return false;
+    }
+    return true;
+  });
+  list.sort(function(a,b){return b.rank-a.rank});
+  var kept=[];
+  list.forEach(function(c){
+    var s0=c.da,e0=c.da+c.nx*c.ny*c.dz,clash=false;
+    for(var i=0;i<kept.length;i++){
+      var k=kept[i],s1=k.da,e1=k.da+k.nx*k.ny*k.dz;
+      if(s0<e1&&s1<e0){clash=true;break}
+    }
+    if(!clash)kept.push(c);
+  });
+  var axr=[];
+  kept.forEach(function(c){
+    if(c.ny>1){axr.push([c.ax,c.ax+c.nx*c.z]);if(c.ay>=0)axr.push([c.ay,c.ay+c.ny*c.z])}
+  });
+  kept=kept.filter(function(c){
+    if(c.ny>1)return true;
+    var s0=c.da,e0=c.da+c.nx*c.dz;
+    for(var i=0;i<axr.length;i++)if(s0<axr[i][1]&&axr[i][0]<e0)return false;
+    return true;
+  });
+  kept.sort(function(a,b){return a.da-b.da});
+  return kept.slice(0,40);
+}
+</script>
+<script>
+(function(){
+var SZ={u8:1,u16:2,s16:2};
+var orig=null,cur=null,fname='fichier.bin';
+var maps=[],sel=-1,selCells=new Set(),undoStack=[];
+var $=function(id){return document.getElementById(id)};
+
+/* ---------- stockage léger ---------- */
+function loadDefs(){try{var s=localStorage.getItem('cartos-defs');if(s)return JSON.parse(s).filter(function(m){return !m.demo})}catch(e){}return null}
+function saveDefs(){try{localStorage.setItem('cartos-defs',JSON.stringify(maps.filter(function(m){return !m.demo})))}catch(e){}}
+
+/* ---------- lecture / écriture binaire ---------- */
+function dv(){return new DataView(cur.buffer,cur.byteOffset,cur.byteLength)}
+function rd(b,addr,m){
+  if(m.type==='u8')return b[addr];
+  var d=new DataView(b.buffer,b.byteOffset,b.byteLength),le=m.endian==='le';
+  return m.type==='u16'?d.getUint16(addr,le):d.getInt16(addr,le);
+}
+function wr(b,addr,m,v){
+  if(m.type==='u8'){b[addr]=v;return}
+  var d=new DataView(b.buffer,b.byteOffset,b.byteLength),le=m.endian==='le';
+  if(m.type==='u16')d.setUint16(addr,v,le);else d.setInt16(addr,v,le);
+}
+function rawRange(m){
+  if(m.type==='u8')return[0,255];
+  return m.type==='u16'?[0,65535]:[-32768,32767];
+}
+function mapLen(m){return m.cols*m.rows*SZ[m.type]}
+function inBounds(m){return cur&&m.addr>=0&&m.addr+mapLen(m)<=cur.length}
+function phys(m,raw){return raw*m.factor+m.offset}
+function decimals(m){var s=String(m.factor);var i=s.indexOf('.');return i<0?0:Math.min(3,s.length-i-1)}
+
+/* ---------- fichier exemple ---------- */
+function makeDemo(){
+  var b=new Uint8Array(65536).fill(0xFF);
+  var r,c,d=new DataView(b.buffer);
+  function ax(a,arr){arr.forEach(function(v,k){d.setUint16(a+k*2,v,false)})}
+  var rpmAx=[800,1200,1600,2000,2400,2800,3200,3600,4000,4400,4800,5200,5600,6000,6400,6800];
+  var loadAx=[10,20,30,40,50,60,70,80,90,100,110,120,130,140,150,160];
+  ax(0x0FC0,rpmAx);ax(0x0FE0,loadAx);ax(0x13C0,rpmAx);ax(0x13E0,loadAx);ax(0x11F0,[30,40,60,80,100,120,130,140]);
+  'EDC16C34 0281012345 1037365999'.split('').forEach(function(ch,k){b[0x0100+k]=ch.charCodeAt(0)});
+  // avance : 16x16, 8 bits, facteur 0.75, décalage -24
+  for(r=0;r<16;r++)for(c=0;c<16;c++){
+    var rpm=c/15,load=r/15;
+    var deg=10+18*rpm*(1-0.55*load)+3*(1-load);
+    wr(b,0x1000+(r*16+c),maps[0],Math.round((deg+24)/0.75));
+  }
+  // ralenti : 8 colonnes selon la température d'eau
+  var idle=[1300,1150,1000,900,850,800,780,760];
+  for(c=0;c<8;c++)wr(b,0x1200+c*2,maps[1],idle[c]);
+  // injection : 16x16, 16 bits, facteur 0.01 ms
+  for(r=0;r<16;r++)for(c=0;c<16;c++){
+    var ms=1.2+7.5*(r/15)*(0.6+0.4*c/15)+0.4*c/15;
+    wr(b,0x1400+(r*16+c)*2,maps[2],Math.round(ms/0.01));
+  }
+  return b;
+}
+function defaultMaps(){var a=defaultMaps0();a.forEach(function(m){m.demo=true});return a}
+function defaultMaps0(){
+  var rpms='800,1200,1600,2000,2400,2800,3200,3600,4000,4400,4800,5200,5600,6000,6400,6800';
+  var loads='10,20,30,40,50,60,70,80,90,100,110,120,130,140,150,160';
+  return[
+    {name:'Avance à l’allumage',addr:0x1000,cols:16,rows:16,type:'u8',endian:'be',unit:'°',factor:0.75,offset:-24,xax:rpms,yax:loads},
+    {name:'Régime de ralenti',addr:0x1200,cols:8,rows:1,type:'u16',endian:'be',unit:'tr/min',factor:1,offset:0,xax:'-10,0,20,40,60,80,90,100',yax:'°C eau'},
+    {name:'Temps d’injection',addr:0x1400,cols:16,rows:16,type:'u16',endian:'be',unit:'ms',factor:0.01,offset:0,xax:rpms,yax:loads}
+  ];
+}
+
+/* ---------- liste des cartes ---------- */
+function renderMaps(){
+  var h='';
+  maps.forEach(function(m,i){
+    h+='<button data-i="'+i+'" class="'+(i===sel?'on':'')+'">'+esc(m.name||'Sans nom')+'<small>0x'+m.addr.toString(16).toUpperCase()+' · '+m.cols+'×'+m.rows+' · '+m.type+'</small></button>';
+  });
+  if(!h)h='<p class="note" style="margin:0 0 8px">Aucune carte pour l’instant. Elles apparaissent après la lecture du calculateur ou le chargement d’un fichier .bin, puis « Chercher les cartes ».</p>';
+  $('maps').innerHTML=h;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function pickMap(i){
+  sel=i;selCells.clear();renderMaps();fillForm();renderTable();draw3d();
+}
+
+/* ---------- formulaire ---------- */
+var FIELDS=['name','addr','type','cols','rows','endian','unit','factor','offset','xax','yax'];
+function fillForm(){
+  var m=maps[sel];if(!m)return;
+  $('f_name').value=m.name;$('f_addr').value=m.addr.toString(16).toUpperCase();
+  $('f_type').value=m.type;$('f_cols').value=m.cols;$('f_rows').value=m.rows;
+  $('f_endian').value=m.endian;$('f_unit').value=m.unit;$('f_factor').value=m.factor;
+  $('f_offset').value=m.offset;$('f_xax').value=m.xax||'';$('f_yax').value=m.yax||'';
+}
+function readForm(){
+  var m=maps[sel];if(!m)return;
+  m.name=$('f_name').value;
+  var a=parseInt($('f_addr').value.replace(/^0x/i,''),16);m.addr=isNaN(a)?0:a;
+  m.type=$('f_type').value;
+  m.cols=Math.max(1,parseInt($('f_cols').value)||1);
+  m.rows=Math.max(1,parseInt($('f_rows').value)||1);
+  m.endian=$('f_endian').value;m.unit=$('f_unit').value;
+  var f=parseFloat($('f_factor').value);m.factor=f&&isFinite(f)?f:1;
+  var o=parseFloat($('f_offset').value);m.offset=isFinite(o)?o:0;
+  m.xax=$('f_xax').value;m.yax=$('f_yax').value;
+  saveDefs();renderMaps();renderTable();draw3d();
+}
+
+/* ---------- tableau ---------- */
+function axisLabels(str,n,prefix){
+  var a=(str||'').split(',').map(function(s){return s.trim()}).filter(Boolean);
+  var out=[];for(var i=0;i<n;i++)out.push(a.length===n?a[i]:(prefix+(i+1)));return out;
+}
+function heat(t){
+  t=Math.max(0,Math.min(1,t));
+  var h=215-t*215; // bleu vers rouge
+  return 'hsl('+h+',55%,'+(22+t*10)+'%)';
+}
+function values(m){
+  var n=m.cols*m.rows,z=SZ[m.type],a=new Array(n),i;
+  for(i=0;i<n;i++)a[i]=phys(m,rd(cur,m.addr+i*z,m));
+  return a;
+}
+function renderTable(){
+  var m=maps[sel],t=$('tbl');
+  if(!m){t.innerHTML='';$('tname').textContent='Carte';$('status').textContent='Aucun calculateur détecté. Connecte l’adaptateur OBD ou charge un fichier .bin.';return}
+  $('tname').textContent=m.name||'Carte';
+  if(!cur){t.innerHTML='';$('status').innerHTML='<span class="err">En attente d’un calculateur ou d’un fichier .bin.</span>';return}
+  if(!inBounds(m)){t.innerHTML='';$('status').innerHTML='<span class="err">Cette carte dépasse la taille du fichier ('+cur.length+' octets). Vérifie l’adresse et les dimensions.</span>';return}
+  var v=values(m),mn=Math.min.apply(null,v),mx=Math.max.apply(null,v),d=decimals(m);
+  var xs=axisLabels(m.xax,m.cols,'C'),ys=axisLabels(m.yax,m.rows,'L'),z=SZ[m.type];
+  var h='<tr><th class="r">'+esc(m.unit||'')+'</th>';
+  xs.forEach(function(x){h+='<th>'+esc(x)+'</th>'});h+='</tr>';
+  for(var r=0;r<m.rows;r++){
+    h+='<tr><th class="r">'+esc(ys[r])+'</th>';
+    for(var c=0;c<m.cols;c++){
+      var i=r*m.cols+c,a=m.addr+i*z,mod=rd(orig,a,m)!==rd(cur,a,m);
+      var tt=mx>mn?(v[i]-mn)/(mx-mn):0.5;
+      h+='<td data-i="'+i+'" style="background:'+heat(tt)+'" class="'+(selCells.has(i)?'sel ':'')+(mod?'mod':'')+'">'+v[i].toFixed(d)+'</td>';
+    }
+    h+='</tr>';
+  }
+  t.innerHTML=h;
+  var nmod=0;for(var k=0;k<m.cols*m.rows*z;k++)if(orig[m.addr+k]!==cur[m.addr+k])nmod++;
+  $('status').innerHTML=selCells.size+' case(s) sélectionnée(s) · '+nmod+' octet(s) modifié(s) dans cette carte · min '+mn.toFixed(d)+' · max '+mx.toFixed(d);
+}
+
+/* sélection rectangulaire à la souris ou au doigt */
+var dragStart=null;
+function cellOf(e){
+  var el=document.elementFromPoint(e.clientX,e.clientY);
+  while(el&&el!==document&&!(el.tagName==='TD'&&el.dataset.i))el=el.parentNode;
+  return el&&el.dataset?parseInt(el.dataset.i):null;
+}
+function rect(a,b){
+  var m=maps[sel],r0=Math.floor(a/m.cols),c0=a%m.cols,r1=Math.floor(b/m.cols),c1=b%m.cols;
+  selCells.clear();
+  for(var r=Math.min(r0,r1);r<=Math.max(r0,r1);r++)for(var c=Math.min(c0,c1);c<=Math.max(c0,c1);c++)selCells.add(r*m.cols+c);
+}
+$('tbl').addEventListener('pointerdown',function(e){
+  if(e.target.tagName==='INPUT')return;
+  var i=cellOf(e);if(i===null)return;
+  dragStart=i;rect(i,i);renderTable();e.preventDefault();
+});
+document.addEventListener('pointermove',function(e){
+  if(dragStart===null)return;
+  var i=cellOf(e);if(i===null)return;
+  rect(dragStart,i);renderTable();
+});
+document.addEventListener('pointerup',function(){dragStart=null});
+$('selall').onclick=function(){
+  var m=maps[sel];if(!m)return;selCells.clear();
+  for(var i=0;i<m.cols*m.rows;i++)selCells.add(i);renderTable();
+};
+
+/* ---------- opérations ---------- */
+function applyOp(op){
+  var m=maps[sel];if(!m||!cur||!inBounds(m)||!selCells.size)return;
+  var x=parseFloat($('val').value);if(!isFinite(x))return;
+  var z=SZ[m.type],len=mapLen(m);
+  undoStack.push({addr:m.addr,bytes:cur.slice(m.addr,m.addr+len)});
+  if(undoStack.length>60)undoStack.shift();
+  var lim=rawRange(m);
+  selCells.forEach(function(i){
+    var a=m.addr+i*z,p=phys(m,rd(cur,a,m)),np;
+    if(op==='set')np=x;else if(op==='add')np=p+x;else np=p*(1+x/100);
+    var raw=Math.round((np-m.offset)/m.factor);
+    raw=Math.max(lim[0],Math.min(lim[1],raw));
+    wr(cur,a,m,raw);
+  });
+  renderTable();draw3d();
+}
+document.querySelectorAll('[data-op]').forEach(function(b){b.onclick=function(){applyOp(b.dataset.op)}});
+$('undo').onclick=function(){
+  var u=undoStack.pop();if(!u)return;
+  cur.set(u.bytes,u.addr);renderTable();draw3d();
+};
+
+/* ---------- vue 3D ---------- */
+var ang={rx:0.9,rz:0.6};
+function draw3d(){
+  var cv=$('cv'),g=cv.getContext('2d'),W=cv.width,H=cv.height;
+  g.clearRect(0,0,W,H);
+  var m=maps[sel];
+  if(!m||!cur||!inBounds(m))return;
+  var v=values(m),mn=Math.min.apply(null,v),mx=Math.max.apply(null,v),R=m.rows,C=m.cols;
+  var cr=Math.max(C,2),rr=Math.max(R,2);
+  function P(r,c){
+    var val=v[r*C+c],t=mx>mn?(val-mn)/(mx-mn):0.5;
+    var x=(c/(cr-1)-0.5)*2,y=(r/(rr-1)-0.5)*2,zz=t-0.5;
+    if(C===1)x=0;if(R===1)y=0;
+    var cz=Math.cos(ang.rz),sz=Math.sin(ang.rz),x1=x*cz-y*sz,y1=x*sz+y*cz;
+    var cx=Math.cos(ang.rx),sx=Math.sin(ang.rx),y2=y1*cx-zz*sx*1.2,d=y1*sx+zz*cx*1.2;
+    var s=Math.min(W,H)*0.3;
+    return{x:W/2+x1*s,y:H/2+y2*s+s*0.15,d:d,t:t};
+  }
+  var quads=[],r,c;
+  if(R===1||C===1){ // une seule ligne : courbe
+    g.strokeStyle='#f2a33a';g.lineWidth=3;g.beginPath();
+    var n=Math.max(R,C);
+    for(var i=0;i<n;i++){
+      var t=mx>mn?(v[i]-mn)/(mx-mn):0.5,px=W*0.1+(W*0.8)*(i/(n-1||1)),py=H*0.85-(H*0.7)*t;
+      if(i)g.lineTo(px,py);else g.moveTo(px,py);
+    }
+    g.stroke();return;
+  }
+  for(r=0;r<R-1;r++)for(c=0;c<C-1;c++){
+    var a=P(r,c),b=P(r,c+1),d2=P(r+1,c+1),e=P(r+1,c);
+    quads.push({p:[a,b,d2,e],d:(a.d+b.d+d2.d+e.d)/4,t:(a.t+b.t+d2.t+e.t)/4});
+  }
+  quads.sort(function(a,b){return b.d-a.d});
+  quads.forEach(function(q){
+    g.beginPath();g.moveTo(q.p[0].x,q.p[0].y);
+    for(var k=1;k<4;k++)g.lineTo(q.p[k].x,q.p[k].y);
+    g.closePath();g.fillStyle=heat(q.t);g.fill();
+    g.strokeStyle='rgba(255,255,255,.18)';g.lineWidth=1;g.stroke();
+  });
+}
+(function(){
+  var cv=$('cv'),down=false,lx=0,ly=0;
+  cv.addEventListener('pointerdown',function(e){down=true;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'});
+  cv.addEventListener('pointerup',function(){down=false;cv.style.cursor='grab'});
+  cv.addEventListener('pointermove',function(e){
+    if(!down)return;
+    ang.rz+=(e.clientX-lx)*0.01;ang.rx=Math.max(0.1,Math.min(1.5,ang.rx+(e.clientY-ly)*0.01));
+    lx=e.clientX;ly=e.clientY;draw3d();
+  });
+})();
+
+/* ---------- fichiers ---------- */
+function crc32(b){
+  var t=crc32.t;if(!t){t=crc32.t=new Uint32Array(256);for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}}
+  var crc=0xFFFFFFFF;for(var i=0;i<b.length;i++)crc=t[(crc^b[i])&0xFF]^(crc>>>8);
+  return((crc^0xFFFFFFFF)>>>0).toString(16).toUpperCase().padStart(8,'0');
+}
+function setFile(bytes,name){
+  orig=bytes.slice();cur=bytes.slice();fname=name;undoStack=[];selCells.clear();
+  $('finfo').textContent=name+' · '+bytes.length.toLocaleString('fr-FR')+' octets · CRC32 '+crc32(orig);
+  var ids=findIds(orig);
+  $('ids').textContent=ids.length?'Repéré dans le fichier : '+ids.join(' · '):'Aucune référence calculateur lisible dans ce fichier.';
+  $('cands').innerHTML='';$('scanstat').textContent='';
+  renderTable();draw3d();
+}
+$('file').onchange=function(e){
+  var f=e.target.files[0];if(!f)return;
+  var r=new FileReader();
+  r.onload=function(){setFile(new Uint8Array(r.result),f.name)};
+  r.readAsArrayBuffer(f);
+};
+$('demo').onclick=function(){
+  maps=defaultMaps().concat(maps.filter(function(m){return !m.demo}));
+  setFile(makeDemo(),'exemple.bin');
+  pickMap(0);
+};
+$('save').onclick=function(){
+  if(!cur)return;
+  var n=0;for(var i=0;i<cur.length;i++)if(cur[i]!==orig[i])n++;
+  var blob=new Blob([cur],{type:'application/octet-stream'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=fname.replace(/(\.[^.]*)?$/,'')+'_modifie.bin';
+  document.body.appendChild(a);a.click();a.remove();
+  $('finfo').textContent=fname+' · '+cur.length.toLocaleString('fr-FR')+' octets · '+n+' octet(s) modifié(s) · CRC32 d’origine '+crc32(orig)+' → '+crc32(cur)+'. Les sommes de contrôle du calculateur ne sont pas recalculées.';
+};
+
+/* ---------- gestion des cartes ---------- */
+$('maps').addEventListener('click',function(e){
+  var b=e.target.closest('button');if(b)pickMap(parseInt(b.dataset.i));
+});
+$('add').onclick=function(){
+  maps.push({name:'Nouvelle carte',addr:0,cols:8,rows:8,type:'u8',endian:'be',unit:'',factor:1,offset:0,xax:'',yax:''});
+  saveDefs();pickMap(maps.length-1);
+};
+$('del').onclick=function(){
+  if(sel<0)return;maps.splice(sel,1);saveDefs();
+  if(maps.length)pickMap(Math.min(sel,maps.length-1));else{sel=-1;renderMaps();renderTable();draw3d()}
+};
+FIELDS.forEach(function(f){$('f_'+f).addEventListener('change',readForm)});
+$('expdef').onclick=function(){
+  var blob=new Blob([JSON.stringify(maps,null,2)],{type:'application/json'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='definitions-cartes.json';document.body.appendChild(a);a.click();a.remove();
+};
+$('impdef').onclick=function(){$('impfile').click()};
+$('impfile').onchange=function(e){
+  var f=e.target.files[0];if(!f)return;var r=new FileReader();
+  r.onload=function(){try{var j=JSON.parse(r.result);if(Array.isArray(j)){maps=j;saveDefs();pickMap(0)}}catch(x){$('status').innerHTML='<span class="err">Fichier de définitions illisible.</span>'}};
+  r.readAsText(f);
+};
+
+/* ---------- OBD : ELM327 via port série (lecture seule) ---------- */
+var port=null,reader=null,writer=null,alive=false,enc=new TextEncoder(),dec=new TextDecoder();
+async function send(c){
+  await writer.write(enc.encode(c+'\r'));
+  var out='';
+  while(out.indexOf('>')<0){
+    var r=await reader.read();if(r.done)break;out+=dec.decode(r.value);
+  }
+  return out.replace(/>/g,'').split(/[\r\n]+/).map(function(s){return s.trim()}).filter(function(s){return s&&s!==c});
+}
+function pid(lines,code){
+  for(var i=0;i<lines.length;i++){
+    var s=lines[i].replace(/\s+/g,'').toUpperCase();
+    var k=s.indexOf('41'+code);
+    if(k>=0){var hex=s.slice(k+4),o=[];for(var j=0;j+1<hex.length;j+=2)o.push(parseInt(hex.substr(j,2),16));return o}
+  }
+  return null;
+}
+var PIDS=[
+  ['0C','l_rpm',function(a){return a.length>1?Math.round((a[0]*256+a[1])/4)+' tr/min':null}],
+  ['0E','l_adv',function(a){return(a[0]/2-64).toFixed(1)+' °'}],
+  ['05','l_ect',function(a){return(a[0]-40)+' °C'}],
+  ['04','l_load',function(a){return(a[0]*100/255).toFixed(0)+' %'}],
+  ['11','l_tps',function(a){return(a[0]*100/255).toFixed(0)+' %'}],
+  ['0B','l_map',function(a){return a[0]+' kPa'}],
+  ['0D','l_spd',function(a){return a[0]+' km/h'}]
+];
+var NUM={'0C':function(a){return a.length>1?(a[0]*256+a[1])/4:null},'0E':function(a){return a[0]/2-64},'05':function(a){return a[0]-40},'04':function(a){return a[0]*100/255},'11':function(a){return a[0]*100/255},'0B':function(a){return a[0]},'0D':function(a){return a[0]}};
+var KEY={'0C':'rpm','0E':'adv','05':'ect','04':'load','11':'tps','0B':'map','0D':'spd'};
+var live={rpm:null,adv:null,ect:null,load:null,tps:null,map:null,spd:null};
+async function poll(p){
+  var l=await sendQ('01'+p[0]),a=pid(l,p[0]);
+  var t=a&&a.length?p[2](a):null;
+  $(p[1]).textContent=t||'–';
+  if(a&&a.length){var nv=NUM[p[0]](a);if(nv!==null&&nv!==undefined&&isFinite(nv))live[KEY[p[0]]]=nv}
+}
+async function loop(){
+  var k=0,others=PIDS.slice(1);
+  while(alive){
+    try{
+      await poll(PIDS[0]);
+      if(alive){await poll(others[k%others.length]);k++}
+    }catch(e){alive=false;$('cstat').innerHTML='<span class="err">Connexion perdue.</span>'}
+  }
+  live.rpm=null;
+}
+$('conn').onclick=async function(){
+  if(!('serial' in navigator)){$('cstat').innerHTML='<span class="err">Ce navigateur ne gère pas le port série. Ouvre ce fichier dans Chrome ou Edge sur ordinateur.</span>';return}
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:38400});
+    writer=port.writable.getWriter();reader=port.readable.getReader();
+    $('cstat').textContent='Initialisation de l’adaptateur…';
+    await send('ATZ');await send('ATE0');await send('ATL0');await send('ATSP0');
+    var t=await send('0100');
+    if(t.join(' ').indexOf('UNABLE')>=0||t.join(' ').indexOf('ERROR')>=0)throw new Error('Pas de réponse du calculateur. Contact mis ?');
+    var pr=await send('ATDP');
+    $('cstat').innerHTML='<span class="ok">Connecté.</span> Protocole détecté automatiquement : '+esc(pr.join(' ').replace(/^AUTO,\s*/,''))+'.';
+    $('conn').disabled=true;$('disc').disabled=false;alive=true;sim.on=false;$('simon').checked=false;$('simbox').hidden=true;await detectAndRead();loop();
+  }catch(e){
+    $('cstat').innerHTML='<span class="err">'+esc(e.message||e)+'</span>';
+    try{if(port)await port.close()}catch(x){}
+  }
+};
+$('disc').onclick=async function(){
+  alive=false;live.rpm=null;live.tps=null;live.spd=null;
+  try{if(reader){await reader.cancel();reader.releaseLock()}if(writer)writer.releaseLock();if(port)await port.close()}catch(e){}
+  $('conn').disabled=false;$('disc').disabled=true;$('cstat').textContent='Déconnecté.';
+};
+
+/* ---------- détection : interface ---------- */
+var cands=[];
+$('scan').onclick=function(){
+  if(!orig)return;
+  $('scanstat').textContent='Analyse en cours…';$('cands').innerHTML='';
+  setTimeout(function(){
+    var t0=Date.now();cands=scanMaps(orig);
+    $('scanstat').textContent=cands.length+' carte(s) probable(s) en '+((Date.now()-t0)/1000).toFixed(1)+' s. Le facteur et l’unité restent à régler selon ton calculateur.';
+    var h='';
+    cands.forEach(function(c,i){
+      h+='<button data-c="'+i+'">0x'+c.da.toString(16).toUpperCase()+' · '+c.nx+(c.ny>1?'×'+c.ny:' points')+' · '+(c.dtype==='u8'?'8':'16')+' bits<small>fiabilité '+Math.round(c.score*100)+' %</small></button>';
+    });
+    $('cands').innerHTML=h;
+  },30);
+};
+function axStr(a,n,z,le){
+  if(a<0)return '';var d=new DataView(orig.buffer,orig.byteOffset,orig.byteLength),o=[];
+  for(var i=0;i<n;i++)o.push(z===1?orig[a+i]:d.getUint16(a+i*2,le));
+  return o.join(',');
+}
+$('cands').addEventListener('click',function(e){
+  var b=e.target.closest('button');if(!b)return;
+  var c=cands[parseInt(b.dataset.c)];if(!c)return;
+  maps.push({name:'Carte trouvée 0x'+c.da.toString(16).toUpperCase(),addr:c.da,cols:c.nx,rows:c.ny,type:c.dtype,endian:c.dle?'le':'be',unit:'',factor:1,offset:0,xax:axStr(c.ax,c.nx,c.z,c.le),yax:axStr(c.ay,c.ny,c.z,c.le)});
+  saveDefs();pickMap(maps.length-1);
+});
+
+/* ---------- saisie directe, collage, CSV ---------- */
+function pushUndo(m){undoStack.push({addr:m.addr,bytes:cur.slice(m.addr,m.addr+mapLen(m))});if(undoStack.length>60)undoStack.shift()}
+function putPhys(m,i,x){
+  var lim=rawRange(m),raw=Math.round((x-m.offset)/m.factor);
+  raw=Math.max(lim[0],Math.min(lim[1],raw));
+  wr(cur,m.addr+i*SZ[m.type],m,raw);
+}
+function num(t){var x=parseFloat(String(t).trim().replace(/\s/g,'').replace(',','.'));return isFinite(x)?x:null}
+$('tbl').addEventListener('dblclick',function(e){
+  var td=e.target.closest?e.target.closest('td'):null,m=maps[sel];
+  if(!td||!td.dataset.i||!m||!cur||!inBounds(m))return;
+  var i=parseInt(td.dataset.i),old=td.textContent;
+  td.innerHTML='<input id="cellin" value="'+old+'" style="width:64px;padding:2px 4px;text-align:right">';
+  var inp=$('cellin'),done=false;
+  inp.focus();inp.select();
+  function end(ok){
+    if(done)return;done=true;
+    var x=num(inp.value);
+    if(ok&&x!==null){pushUndo(m);putPhys(m,i,x)}
+    renderTable();draw3d();
+  }
+  inp.addEventListener('keydown',function(ev){if(ev.key==='Enter')end(true);else if(ev.key==='Escape')end(false)});
+  inp.addEventListener('blur',function(){end(true)});
+});
+document.addEventListener('paste',function(e){
+  var m=maps[sel],t=e.target&&e.target.tagName;
+  if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
+  if(!m||!cur||!inBounds(m)||!selCells.size)return;
+  var text=(e.clipboardData||window.clipboardData).getData('text');
+  if(!text)return;
+  e.preventDefault();
+  var rows=text.replace(/\r/g,'').replace(/\n+$/,'').split('\n').map(function(r){return r.split('\t')});
+  var start=Math.min.apply(null,Array.from(selCells)),r0=Math.floor(start/m.cols),c0=start%m.cols,n=0,bad=0;
+  pushUndo(m);
+  rows.forEach(function(row,dr){row.forEach(function(cell,dc){
+    var r=r0+dr,c=c0+dc;if(r>=m.rows||c>=m.cols)return;
+    var x=num(cell);if(x===null){bad++;return}
+    putPhys(m,r*m.cols+c,x);n++;
+  })});
+  renderTable();draw3d();
+  $('status').innerHTML=n+' valeur(s) collée(s)'+(bad?' · <span class="err">'+bad+' case(s) non numérique(s) ignorée(s)</span>':'');
+});
+function tableRows(sep){
+  var m=maps[sel];if(!m||!cur||!inBounds(m))return null;
+  var v=values(m),d=decimals(m),xs=axisLabels(m.xax,m.cols,'C'),ys=axisLabels(m.yax,m.rows,'L'),out=[];
+  out.push([m.unit||''].concat(xs).join(sep));
+  for(var r=0;r<m.rows;r++){
+    var row=[ys[r]];
+    for(var c=0;c<m.cols;c++){var t=v[r*m.cols+c].toFixed(d);row.push(sep===';'?t.replace('.',','):t)}
+    out.push(row.join(sep));
+  }
+  return out.join('\n');
+}
+$('copyt').onclick=function(){
+  var t=tableRows('\t');if(!t)return;
+  try{navigator.clipboard.writeText(t).then(function(){$('status').textContent='Tableau copié, colle-le dans Excel.'},function(){$('status').textContent='Copie refusée par le navigateur. Utilise Export CSV.'})}
+  catch(e){$('status').textContent='Copie impossible ici. Utilise Export CSV.'}
+};
+$('csv').onclick=function(){
+  var t=tableRows(';');if(!t)return;
+  var blob=new Blob(['﻿'+t],{type:'text/csv'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=((maps[sel].name||'carte').replace(/[^\w-]+/g,'_'))+'.csv';
+  document.body.appendChild(a);a.click();a.remove();
+};
+
+/* ---------- ordre d'allumage ---------- */
+var FO_DEF={3:'1-2-3',4:'1-3-4-2',5:'1-2-4-5-3',6:'1-5-3-6-2-4',8:'1-8-4-3-6-5-7-2',10:'1-10-9-4-3-6-5-8-7-2',12:'1-7-5-11-3-9-6-12-2-8-4-10'};
+var foCorr={};
+function foSave(){try{localStorage.setItem('cartos-fo',JSON.stringify({n:$('fo_n').value,o:$('fo_order').value,a:$('fo_adv').value,l:$('fo_lock').checked,c:foCorr}))}catch(e){}}
+function foLoad(){try{var j=JSON.parse(localStorage.getItem('cartos-fo'));if(j){$('fo_n').value=j.n;$('fo_order').value=j.o;$('fo_adv').value=j.a;$('fo_lock').checked=!!j.l;foCorr=j.c||{}}}catch(e){}}
+function foParse(){
+  var n=parseInt($('fo_n').value),a=$('fo_order').value.split(/[^0-9]+/).filter(Boolean).map(Number);
+  if(a.length!==n)return null;
+  var seen={};for(var i=0;i<n;i++){if(a[i]<1||a[i]>n||seen[a[i]])return null;seen[a[i]]=1}
+  return a;
+}
+function foRender(){
+  var locked=$('fo_lock').checked;
+  $('fo_n').disabled=locked;$('fo_order').disabled=locked;
+  var n=parseInt($('fo_n').value),o=foParse();
+  if(!o){$('fo_msg').innerHTML='<span class="err">Ordre invalide : chaque cylindre de 1 à '+n+' doit apparaître une seule fois.</span>';$('fo_tbl').innerHTML='';return}
+  var adv=num($('fo_adv').value)||0,step=720/n;
+  $('fo_msg').innerHTML='<span class="ok">Ordre valide'+(locked?' et verrouillé':'')+'.</span> Un cylindre tous les '+(step%1?step.toFixed(1):step)+'° de vilebrequin, cycle de 720°.';
+  var h='<tr><th>Rang</th><th>Cyl.</th><th>PMH (° cycle)</th><th>Correction (°)</th><th>Avance (°)</th><th>Étincelle (° cycle)</th></tr>';
+  for(var k=0;k<n;k++){
+    var cyl=o[k],corr=num(foCorr[cyl]===undefined?0:foCorr[cyl])||0,pmh=k*step,eff=adv+corr,spark=((pmh-eff)%720+720)%720;
+    h+='<tr><th class="r" style="position:static">'+(k+1)+'</th><td>'+cyl+'</td><td>'+(pmh%1?pmh.toFixed(1):pmh)+'</td>'+
+       '<td><input data-cyl="'+cyl+'" value="'+corr+'" type="number" step="0.25" style="width:70px;padding:2px 4px;text-align:right" aria-label="correction cylindre '+cyl+'"></td>'+
+       '<td>'+eff.toFixed(2)+'</td><td>'+spark.toFixed(2)+'</td></tr>';
+  }
+  $('fo_tbl').innerHTML=h;
+}
+$('fo_tbl').addEventListener('change',function(e){
+  var c=e.target.dataset&&e.target.dataset.cyl;if(!c)return;
+  foCorr[c]=num(e.target.value)||0;foSave();foRender();
+});
+$('fo_n').addEventListener('change',function(){$('fo_order').value=FO_DEF[parseInt($('fo_n').value)]||'';foCorr={};foSave();foRender()});
+['fo_order','fo_adv'].forEach(function(id){$(id).addEventListener('input',function(){foSave();foRender()})});
+$('fo_lock').addEventListener('change',function(){foSave();foRender()});
+$('fo_apply').onclick=function(){
+  var m=maps[sel],o=foParse();
+  if(!m||!o){$('fo_msg').innerHTML='<span class="err">Choisis une carte et entre un ordre valide.</span>';return}
+  var lab=o.map(function(c){return 'Cyl '+c}).join(',');
+  if(m.cols===o.length)m.xax=lab;
+  else if(m.rows===o.length)m.yax=lab;
+  else{$('fo_msg').innerHTML='<span class="err">La carte ouverte n’a pas '+o.length+' colonnes ni '+o.length+' lignes.</span>';return}
+  saveDefs();fillForm();renderTable();
+};
+
+/* ---------- pompe à essence ---------- */
+function fpCalc(){
+  var hp=num($('fp_hp').value),b=num($('fp_bsfc').value),mg=num($('fp_m').value)||0,duty=num($('fp_duty').value)||80,have=num($('fp_have').value);
+  var n=parseInt($('fo_n').value),dens=$('fp_fuel').value==='e85'?785:745;
+  if(!hp||!b||hp<=0||b<=0){$('fp_out').textContent='';return}
+  var kw=hp*0.7355,gph=kw*b,lph=gph/dens,need=lph*(1+mg/100);
+  var inj=(gph/60/n)/(dens/1000)/(duty/100);
+  var t='Besoin en carburant : '+lph.toFixed(0)+' L/h, soit '+need.toFixed(0)+' L/h avec la marge. Injecteur nécessaire : environ '+inj.toFixed(0)+' cc/min chacun ('+n+' cylindres, '+duty+' % d’ouverture).';
+  if(have){t+=have>=need?' Ta pompe ('+have+' L/h) suffit.':' Ta pompe ('+have+' L/h) est trop juste.'}
+  $('fp_out').textContent=t;
+}
+['fp_hp','fp_bsfc','fp_m','fp_duty','fp_have'].forEach(function(id){$(id).addEventListener('input',fpCalc)});
+$('fp_fuel').addEventListener('change',function(){$('fp_bsfc').value=$('fp_fuel').value==='e85'?445:320;fpCalc()});
+$('fo_n').addEventListener('change',fpCalc);
+
+/* ---------- lecture du calculateur (UDS 0x23, essai) ---------- */
+var q=Promise.resolve();
+function sendQ(c){var p=q.then(function(){return send(c)});q=p.catch(function(){});return p}
+var NRC={'11':'service non pris en charge','12':'sous-fonction non prise en charge','22':'conditions non remplies (moteur tournant ?)','31':'adresse refusée','33':'accès protégé, un code de sécurité est exigé','7F':'refusé'};
+function udsPayload(lines){
+  var hex='';
+  for(var i=0;i<lines.length;i++){
+    var l=lines[i].trim();
+    if(/^[0-9A-F]{3}$/i.test(l))continue;
+    l=l.replace(/^[0-9]+:/,'').replace(/\s+/g,'').toUpperCase();
+    if(/[^0-9A-F]/.test(l))return{err:lines[i]};
+    hex+=l;
+  }
+  if(hex.slice(0,2)==='7F')return{err:'Réponse négative : '+(NRC[hex.slice(4,6)]||'code '+hex.slice(4,6))};
+  if(hex.slice(0,2)!=='63')return{err:'Réponse inattendue'};
+  var o=[];for(var j=2;j+1<hex.length;j+=2)o.push(parseInt(hex.substr(j,2),16));
+  return{bytes:o};
+}
+function h8(n){return ('00000000'+n.toString(16)).slice(-8)}
+function h4(n){return ('0000'+n.toString(16)).slice(-4)}
+async function readMapBytes(m,hdr){
+  var len=mapLen(m),got=[],off=0;
+  await sendQ('ATSH'+hdr);
+  while(off<len){
+    var cnt=Math.min(64,len-off);
+    var res=udsPayload(await sendQ('2324'+h8(m.addr+off)+h4(cnt)));
+    if(res.err)throw new Error(res.err);
+    if(res.bytes.length<cnt)throw new Error('Réponse incomplète ('+res.bytes.length+' octets sur '+cnt+')');
+    for(var k=0;k<cnt;k++)got.push(res.bytes[k]);
+    off+=cnt;
+  }
+  return got;
+}
+$('ecuread').onclick=async function(){
+  var m=maps[sel],st=$('ecustat');
+  if(!port||!alive){st.innerHTML='<span class="err">Connecte d’abord l’adaptateur.</span>';return}
+  if(!m||!cur||!inBounds(m)){st.innerHTML='<span class="err">Choisis une carte dont l’adresse tient dans le fichier chargé.</span>';return}
+  try{
+    st.textContent='Lecture en cours…';
+    var got=await readMapBytes(m,($('ecuhdr').value||'7E0').trim());
+    pushUndo(m);cur.set(got,m.addr);renderTable();draw3d();
+    st.innerHTML='<span class="ok">'+mapLen(m)+' octets lus dans le calculateur et placés dans le tableau.</span> Les cases qui diffèrent du fichier d’origine sont entourées.';
+  }catch(e){st.innerHTML='<span class="err">'+esc(e.message||e)+'</span>'}
+  try{await sendQ('ATSH7DF')}catch(x){}
+};
+
+/* identification du calculateur (mode 09) puis lecture automatique des cartes définies */
+function asciiAfter(lines,tag){
+  var hex='',i;
+  for(i=0;i<lines.length;i++){
+    var l=lines[i].trim();
+    if(/^[0-9A-F]{3}$/i.test(l))continue;
+    l=l.replace(/^[0-9]+:/,'').replace(/\s+/g,'').toUpperCase();
+    if(!l||/[^0-9A-F]/.test(l))continue;
+    hex+=l;
+  }
+  var k=hex.indexOf(tag);if(k<0)return '';
+  hex=hex.slice(k+4+2); // saute l'octet du nombre d'éléments
+  var out='';
+  for(i=0;i+1<hex.length;i+=2){var c=parseInt(hex.substr(i,2),16);if(c>=32&&c<127)out+=String.fromCharCode(c)}
+  return out.trim();
+}
+async function detectAndRead(){
+  var st=$('ecustat'),vin='',cal='';
+  try{
+    st.textContent='Identification du calculateur…';
+    try{vin=asciiAfter(await sendQ('0902'),'4902')}catch(x){}
+    try{cal=asciiAfter(await sendQ('0904'),'4904')}catch(x){}
+    var idt=[];if(cal)idt.push('référence logiciel '+cal);if(vin)idt.push('VIN '+vin);
+    var head='Calculateur détecté par la prise OBD'+(idt.length?' : '+idt.join(' · '):', sans référence lisible')+'.';
+    var ms=maps.filter(function(m){return !m.demo});
+    if(!ms.length){
+      $('ids').textContent=head;
+      st.innerHTML='Aucune carte n’est définie pour ce calculateur, donc aucune valeur à lire. Charge le fichier .bin lu avec ton outil de programmation, puis « Chercher les cartes ». Les données en direct sont disponibles.';
+      return;
+    }
+    var need=0;ms.forEach(function(m){need=Math.max(need,m.addr+mapLen(m))});
+    var fresh=!cur;
+    if(fresh){
+      if(need>16*1024*1024){$('ids').textContent=head;st.innerHTML='<span class="err">Les adresses des cartes définies sont trop grandes.</span>';return}
+      setFile(new Uint8Array(need),'lecture-calculateur.bin');
+    }else if(need>cur.length){
+      $('ids').textContent=head;st.innerHTML='<span class="err">Le fichier chargé est plus petit que les adresses des cartes définies.</span>';return;
+    }
+    var okc=0,err=null;
+    for(var i=0;i<ms.length&&!err;i++){
+      st.textContent='Lecture de « '+(ms[i].name||'carte')+' » ('+(i+1)+'/'+ms.length+')…';
+      try{
+        var got=await readMapBytes(ms[i],($('ecuhdr').value||'7E0').trim());
+        cur.set(got,ms[i].addr);if(fresh)orig.set(got,ms[i].addr);okc++;
+      }catch(e){err=e}
+    }
+    try{await sendQ('ATSH7DF')}catch(x){}
+    $('ids').textContent=head;
+    if(sel<0&&maps.length)pickMap(0);else{renderTable();draw3d()}
+    if(okc===ms.length)st.innerHTML='<span class="ok">'+okc+' carte(s) lue(s) dans le calculateur.</span>'+(fresh?' Ce fichier ne contient que ces cartes : ne le renvoie pas tel quel au calculateur.':'');
+    else st.innerHTML=(okc?okc+' carte(s) lue(s). ':'')+'<span class="err">Lecture arrêtée : '+esc(err&&err.message||'erreur')+'</span> Beaucoup de calculateurs refusent la lecture sans code de sécurité.';
+  }catch(e){st.innerHTML='<span class="err">'+esc(e.message||e)+'</span>'}
+}
+
+/* ---------- fonctions de course ---------- */
+var FNG=[
+  {g:'Hard cut (limiteur)',items:[
+    ['hc_rpm','Régime de coupure','tr/min',6800],
+    ['hc_hyst','Hystérésis de reprise','tr/min',150],
+    ['hc_pct','Cylindres coupés','%',100]]},
+  {g:'Launch control',items:[
+    ['lc_rpm','Régime de départ','tr/min',4000],
+    ['lc_spd','Vitesse max d’activation','km/h',5],
+    ['lc_tps','Papillon minimum','%',90],
+    ['lc_ret','Retard d’allumage','°',8],
+    ['lc_time','Durée maximale','s',8]]},
+  {g:'Rolling antilag',items:[
+    ['al_min','Régime minimum','tr/min',3500],
+    ['al_max','Régime maximum','tr/min',6500],
+    ['al_tps','Papillon maximum (pied levé)','%',10],
+    ['al_spd','Vitesse minimum','km/h',40],
+    ['al_ret','Retard d’allumage','°',15],
+    ['al_rich','Enrichissement','%',10],
+    ['al_time','Durée maximale','s',3],
+    ['al_ect','Eau minimum','°C',80]]}
+];
+var fnV={},fnB={};
+FNG.forEach(function(gr){gr.items.forEach(function(it){fnV[it[0]]=it[3]})});
+function fnSave(){try{localStorage.setItem('cartos-fn',JSON.stringify({v:fnV,b:fnB}))}catch(e){}}
+function fnLoad(){try{var j=JSON.parse(localStorage.getItem('cartos-fn'));if(j){for(var k in j.v)if(k in fnV)fnV[k]=j.v[k];fnB=j.b||{}}}catch(e){}}
+function P(id){var x=parseFloat(fnV[id]);return isFinite(x)?x:0}
+function fnRender(){
+  var h='';
+  FNG.forEach(function(gr,gi){
+    h+='<h2 style="margin-top:'+(gi?14:0)+'px">'+gr.g+'</h2><div class="tw" style="max-height:none"><table><tr><th>Paramètre</th><th>Valeur</th><th>Adresse (hex)</th><th>Type</th><th>Facteur</th></tr>';
+    gr.items.forEach(function(it){
+      var id=it[0],b=fnB[id]||{},ty=b.type||'u16be';
+      function o(v,l){return '<option value="'+v+'"'+(ty===v?' selected':'')+'>'+l+'</option>'}
+      h+='<tr><th class="r" style="position:static;text-align:left;font-weight:400;color:var(--fg)">'+esc(it[1])+' <span style="color:var(--mute)">('+esc(it[2])+')</span></th>'+
+        '<td><input data-id="'+id+'" data-k="v" type="number" step="any" value="'+fnV[id]+'" style="width:84px;padding:2px 4px;text-align:right" aria-label="'+esc(it[1])+'"></td>'+
+        '<td><input data-id="'+id+'" data-k="addr" value="'+esc(b.addr||'')+'" placeholder="non lié" style="width:84px;padding:2px 4px" aria-label="adresse '+esc(it[1])+'"></td>'+
+        '<td><select data-id="'+id+'" data-k="type" style="padding:2px 4px">'+o('u8','8 bits')+o('u16be','16 bits BE')+o('u16le','16 bits LE')+'</select></td>'+
+        '<td><input data-id="'+id+'" data-k="factor" type="number" step="any" value="'+(b.factor||1)+'" style="width:70px;padding:2px 4px;text-align:right"></td></tr>';
+    });
+    h+='</table></div><div class="row tools"><button data-w="'+gi+'">Écrire ce groupe dans le fichier chargé</button></div>';
+  });
+  $('fn').innerHTML=h;
+}
+function fnEdit(e){
+  var t=e.target,id=t.dataset&&t.dataset.id,k=t.dataset&&t.dataset.k;if(!id)return;
+  if(k==='v'){var x=num(t.value);if(x!==null)fnV[id]=x}
+  else{var b=fnB[id]||(fnB[id]={});b[k]=k==='factor'?(num(t.value)||1):t.value}
+  fnSave();
+}
+$('fn').addEventListener('input',fnEdit);
+$('fn').addEventListener('change',fnEdit);
+$('fn').addEventListener('click',function(e){
+  var w=e.target.dataset&&e.target.dataset.w;if(w===undefined)return;
+  var gr=FNG[parseInt(w)],done=0,skip=0,bad=[];
+  if(!cur){$('fnmsg').innerHTML='<span class="err">Charge d’abord un fichier.</span>';return}
+  gr.items.forEach(function(it){
+    var b=fnB[it[0]];
+    if(!b||!b.addr){skip++;return}
+    var a=parseInt(String(b.addr).replace(/^0x/i,''),16),ty=b.type||'u16be';
+    var m={type:ty==='u8'?'u8':'u16',endian:ty==='u16le'?'le':'be',factor:b.factor||1,offset:0},sz=SZ[m.type];
+    if(isNaN(a)||a<0||a+sz>cur.length){bad.push(it[1]);return}
+    undoStack.push({addr:a,bytes:cur.slice(a,a+sz)});
+    var lim=rawRange(m),raw=Math.round(P(it[0])/m.factor);
+    wr(cur,a,m,Math.max(lim[0],Math.min(lim[1],raw)));done++;
+  });
+  $('fnmsg').innerHTML=done+' paramètre(s) écrit(s) dans la copie de travail'+(skip?', '+skip+' non lié(s) (pas d’adresse)':'')+(bad.length?' · <span class="err">adresse invalide : '+esc(bad.join(', '))+'</span>':'')+'. Exporte le .bin pour les garder.';
+  renderTable();draw3d();
+});
+
+/* ---------- compte-tours ---------- */
+var sim={on:false,rpm:0,tps:0,spd:0},tach={cur:0,tgt:0,has:false,peak:0},tm={};
+var raf=typeof requestAnimationFrame==='function'?function(f){return requestAnimationFrame(f)}:function(f){return setTimeout(f,50)};
+function drawTach(){
+  var cv=$('tach'),g=cv.getContext('2d');if(!g)return;
+  var W=cv.width,H=cv.height,cx=W/2,cy=H*0.5,R=Math.min(W*0.42,H*0.48);
+  var hc=P('hc_rpm')||7000,max=Math.max(8000,Math.ceil((hc+500)/1000)*1000);
+  var a0=Math.PI*0.75,sw=Math.PI*1.5,r,a;
+  function ang(v){return a0+sw*Math.max(0,Math.min(1,v/max))}
+  g.clearRect(0,0,W,H);
+  g.lineCap='butt';g.lineWidth=R*0.06;
+  g.strokeStyle='#2d333a';g.beginPath();g.arc(cx,cy,R*0.9,a0,a0+sw);g.stroke();
+  g.strokeStyle='#e5645a';g.beginPath();g.arc(cx,cy,R*0.9,ang(hc),a0+sw);g.stroke();
+  var lc=P('lc_rpm');
+  if(lc>0&&lc<max){g.strokeStyle='#4aa3e0';g.beginPath();g.arc(cx,cy,R*0.9,ang(lc)-0.014,ang(lc)+0.014);g.stroke()}
+  g.fillStyle='#8d97a1';g.strokeStyle='#8d97a1';g.textAlign='center';g.textBaseline='middle';
+  g.font='600 '+Math.round(R*0.09)+'px system-ui,sans-serif';
+  for(r=0;r<=max;r+=500){
+    a=ang(r);var maj=r%1000===0,r1=R*(maj?0.74:0.78),r2=R*0.82;
+    g.lineWidth=maj?3:1.5;
+    g.beginPath();g.moveTo(cx+Math.cos(a)*r1,cy+Math.sin(a)*r1);g.lineTo(cx+Math.cos(a)*r2,cy+Math.sin(a)*r2);g.stroke();
+    if(maj)g.fillText(String(r/1000),cx+Math.cos(a)*R*0.62,cy+Math.sin(a)*R*0.62);
+  }
+  a=ang(tach.cur);
+  g.strokeStyle='#f2a33a';g.lineWidth=R*0.03;g.lineCap='round';
+  g.beginPath();g.moveTo(cx-Math.cos(a)*R*0.1,cy-Math.sin(a)*R*0.1);g.lineTo(cx+Math.cos(a)*R*0.86,cy+Math.sin(a)*R*0.86);g.stroke();
+  g.fillStyle='#1c2024';g.beginPath();g.arc(cx,cy,R*0.07,0,7);g.fill();
+  g.strokeStyle='#f2a33a';g.lineWidth=3;g.stroke();
+  g.fillStyle='#e6e9ec';g.font='700 '+Math.round(R*0.3)+'px system-ui,sans-serif';
+  g.fillText(tach.has?String(Math.round(tach.cur)):'–',cx,cy+R*0.5);
+  g.fillStyle='#8d97a1';g.font='500 '+Math.round(R*0.09)+'px system-ui,sans-serif';
+  g.fillText('tr/min'+(tach.peak>0?'  ·  pic '+Math.round(tach.peak):'')+(lc>0&&lc<max?'  ·  repère bleu = départ':''),cx,cy+R*0.72);
+}
+function setBadge(id,txt,cls){var e=$(id);e.textContent=txt;e.className='badge'+(cls?' '+cls:'')}
+function timed(key,active,limit){
+  if(!active){tm[key]=0;return false}
+  if(!tm[key])tm[key]=Date.now();
+  return (Date.now()-tm[key])/1000>limit;
+}
+var hcLatch=false;
+function updateBadges(v){
+  var has=v.rpm!==null&&v.rpm!==undefined;
+  if(!has){setBadge('b_hc','Hard cut : pas de données','');setBadge('b_lc','Launch control : pas de données','');setBadge('b_al','Rolling antilag : pas de données','');return}
+  var hc=P('hc_rpm'),hy=P('hc_hyst');
+  if(v.rpm>=hc)hcLatch=true;else if(v.rpm<hc-hy)hcLatch=false;
+  if(hcLatch)setBadge('b_hc','Hard cut : COUPURE ('+P('hc_pct')+' %)','on');
+  else if(v.rpm>hc-300)setBadge('b_hc','Hard cut : proche','arm');
+  else setBadge('b_hc','Hard cut : OK','');
+  var known=v.spd!==null&&v.spd!==undefined&&v.tps!==null&&v.tps!==undefined;
+  var lcOk=known&&v.spd<=P('lc_spd')&&v.tps>=P('lc_tps'),lcExp=timed('lc',lcOk,P('lc_time'));
+  if(!lcOk)setBadge('b_lc','Launch control : inactif','');
+  else if(lcExp)setBadge('b_lc','Launch control : temps écoulé','');
+  else if(v.rpm>=P('lc_rpm'))setBadge('b_lc','Launch control : régime tenu à '+P('lc_rpm'),'on');
+  else setBadge('b_lc','Launch control : armé','arm');
+  var alOk=known&&v.rpm>=P('al_min')&&v.rpm<=P('al_max')&&v.tps<=P('al_tps')&&v.spd>=P('al_spd')&&(v.ect===null||v.ect===undefined||v.ect>=P('al_ect')),alExp=timed('al',alOk,P('al_time'));
+  if(!alOk)setBadge('b_al','Rolling antilag : inactif','');
+  else if(alExp)setBadge('b_al','Rolling antilag : temps écoulé','');
+  else setBadge('b_al','Rolling antilag : ACTIF','on');
+}
+function frame(){
+  var v=sim.on?{rpm:sim.rpm,tps:sim.tps,spd:sim.spd,ect:90}:live;
+  tach.has=v.rpm!==null&&v.rpm!==undefined;
+  tach.tgt=tach.has?v.rpm:0;
+  tach.cur+=(tach.tgt-tach.cur)*0.3;
+  if(Math.abs(tach.tgt-tach.cur)<1)tach.cur=tach.tgt;
+  if(tach.has&&v.rpm>tach.peak)tach.peak=v.rpm;
+  drawTach();updateBadges(v);
+  raf(frame);
+}
+$('simon').addEventListener('change',function(){
+  if(this.checked&&alive){this.checked=false;return}
+  sim.on=this.checked;$('simbox').hidden=!sim.on;
+});
+['rpm','tps','spd'].forEach(function(k){$('sim_'+k).addEventListener('input',function(){sim[k]=parseFloat(this.value)||0})});
+$('peakreset').onclick=function(){tach.peak=0};
+
+/* ---------- démarrage ---------- */
+var saved=loadDefs();
+maps=saved&&saved.length?saved:[];
+renderMaps();
+foLoad();foRender();fpCalc();fnLoad();fnRender();frame();
+if(maps.length)pickMap(0);else renderTable();
+})();
+</script>
+</body>
+</html>
